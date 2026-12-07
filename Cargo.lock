@@ -633,7 +633,7 @@ dependencies = [
 [[package]]
 name = "astrolabe-webview"
 version = "0.1.0"
-source = "git+https://github.com/snaggen/astrolabe-webview#9674d3d8cf989af444bb6cf819c486ec9c909971"
+source = "git+https://github.com/snaggen/astrolabe-webview#6fba285d7cc9581e5ab3b7d8e572365b195a9f58"
 dependencies = [
  "arboard",
  "ash",
