@@ -467,8 +467,8 @@ impl BrowserConfig {
             serif: self.web_font_serif.clone(),
             sans_serif: self.web_font_sans_serif.clone(),
             monospace: self.web_font_monospace.clone(),
-            default_size: i64::from(self.web_font_size),
-            monospace_size: i64::from(self.web_font_monospace_size),
+            default_size: u64::from(self.web_font_size),
+            monospace_size: u64::from(self.web_font_monospace_size),
         }
     }
 }

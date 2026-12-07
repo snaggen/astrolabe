@@ -1031,16 +1031,13 @@ impl App {
             }
             Msg::CloseWebView(webview, sender) => {
                 if let Some(id) = self.tab_for_webview(webview) {
-                    if let Some(driver) = &mut self.webdriver {
-                        driver.forget(webview);
-                    }
                     self.close_tab(id);
                     self.sync_tab_visibility();
                     self.sync_active_title();
                 }
                 reply("CloseWebView", sender.send(()));
             }
-            Msg::NewWindow(_type_hint, id_sender, load_sender) => {
+            Msg::NewWindow(_type_hint, id_sender) => {
                 // Tab or window makes no difference here: this browser has one
                 // window, and the specification lets a tab stand in.
                 let blank = Url::parse("about:blank").expect("about:blank is always valid");
@@ -1055,26 +1052,17 @@ impl App {
                 else {
                     return;
                 };
-                let generation = self
-                    .tabs
-                    .data::<TabState>(id)
-                    .map_or(0, |tab| tab.servo.load_generation());
-                if let (Some(sender), Some(driver)) = (load_sender, self.webdriver.as_mut()) {
-                    driver.expect_load(webview, sender, generation);
-                }
                 reply("NewWindow", id_sender.send(webview));
             }
-            Msg::LoadUrl(webview, url, sender) => {
-                self.webdriver_navigate(webview, sender, |tab| tab.servo.navigate(url));
+            // The engine tells the waiting client when these navigations
+            // finish, through the load-status sender the client registered.
+            Msg::LoadUrl(webview, url) => {
+                self.webdriver_navigate(webview, |tab| tab.servo.navigate(url))
             }
-            Msg::Refresh(webview, sender) => {
-                self.webdriver_navigate(webview, sender, |tab| tab.servo.reload());
-            }
-            Msg::GoBack(webview, sender) => {
-                self.webdriver_navigate(webview, sender, |tab| tab.servo.go_back());
-            }
-            Msg::GoForward(webview, sender) => {
-                self.webdriver_navigate(webview, sender, |tab| tab.servo.go_forward());
+            Msg::Refresh(webview) => self.webdriver_navigate(webview, |tab| tab.servo.reload()),
+            Msg::GoBack(webview) => self.webdriver_navigate(webview, |tab| tab.servo.go_back()),
+            Msg::GoForward(webview) => {
+                self.webdriver_navigate(webview, |tab| tab.servo.go_forward());
             }
             Msg::InputEvent(webview, event, done) => {
                 if let Some(tab) = self
@@ -1179,32 +1167,22 @@ impl App {
         astrolabe_webview::webdriver::window_rect(width, height)
     }
 
-    /// Starts a navigation a WebDriver client is waiting on, holding its sender
-    /// until the tab finishes loading.
+    /// Starts a navigation a WebDriver client asked for in the tab showing
+    /// `webview`, if it is still open.
     #[cfg(feature = "webdriver")]
     fn webdriver_navigate(
-        &mut self,
+        &self,
         webview: astrolabe_webview::WebViewId,
-        sender: astrolabe_webview::GenericSender<astrolabe_webview::WebDriverLoadStatus>,
         navigate: impl FnOnce(&TabState),
     ) {
-        let Some(id) = self.tab_for_webview(webview) else {
-            let _ = sender.send(astrolabe_webview::WebDriverLoadStatus::NavigationStop);
-            return;
-        };
-        let generation = self
-            .tabs
-            .data::<TabState>(id)
-            .map_or(0, |tab| tab.servo.load_generation());
-        if let Some(driver) = &mut self.webdriver {
-            driver.expect_load(webview, sender, generation);
-        }
-        if let Some(tab) = self.tabs.data::<TabState>(id) {
+        if let Some(tab) = self
+            .tab_for_webview(webview)
+            .and_then(|id| self.tabs.data::<TabState>(id))
+        {
             navigate(tab);
         }
     }
 
-    /// Answers finished navigations and runs pending WebDriver commands.
     /// Let the waiting WebDriver session drive the active tab, or fail it.
     #[cfg(feature = "webdriver")]
     fn answer_webdriver_session(&mut self, allow: bool) -> Task<Message> {
@@ -1227,33 +1205,9 @@ impl App {
             .map(libcosmic::action::app)
     }
 
+    /// Runs the WebDriver commands that have arrived since the last call.
     #[cfg(feature = "webdriver")]
     fn pump_webdriver(&mut self) {
-        if self.webdriver.is_none() {
-            return;
-        }
-
-        // Report every tab's load state; the driver answers only the clients
-        // whose own navigation has since finished. Collected first because
-        // answering borrows the driver mutably.
-        let states: Vec<_> = self
-            .tabs
-            .iter()
-            .filter_map(|id| self.tabs.data::<TabState>(id))
-            .map(|tab| {
-                (
-                    tab.servo.webview_id(),
-                    tab.servo.load_generation(),
-                    tab.servo.load_status() == astrolabe_webview::LoadStatus::Complete,
-                )
-            })
-            .collect();
-        if let Some(driver) = &mut self.webdriver {
-            for (webview, generation, complete) in states {
-                driver.notify_load_state(webview, generation, complete);
-            }
-        }
-
         while let Some(command) = self
             .webdriver
             .as_ref()

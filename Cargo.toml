@@ -9,9 +9,9 @@ license = "EUPL-1.2"
 members = [".", "astrolabe-mcp"]
 
 [dependencies]
-cosmic-config = { git = "https://github.com/pop-os/libcosmic", rev = "c003a58fff660f5c55ebfb54a5908722fa7d1d6e" }
+cosmic-config = { git = "https://github.com/pop-os/libcosmic", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae" }
 astrolabe-webview = { git = "https://github.com/snaggen/astrolabe-webview", features = ["xdg-portal"] }
-libcosmic = { package = "libcosmic", git = "https://github.com/pop-os/libcosmic", rev = "c003a58fff660f5c55ebfb54a5908722fa7d1d6e", features = ["winit", "wgpu"] }
+libcosmic = { package = "libcosmic", git = "https://github.com/pop-os/libcosmic", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae", features = ["winit", "wgpu"] }
 
 async-channel = "2"
 dpi = "0.1"
