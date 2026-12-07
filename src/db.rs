@@ -68,7 +68,17 @@ pub async fn open(path: PathBuf) -> anyhow::Result<Connection> {
     let path_str = path
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("non-UTF-8 path: {path:?}"))?;
-    let db = Builder::new_local(path_str).build().await?;
+    connect(path_str).await
+}
+
+/// Open an empty database that lives only in memory, for a private window.
+pub async fn open_in_memory() -> anyhow::Result<Connection> {
+    connect(":memory:").await
+}
+
+/// Connect to the database at `path` (or `:memory:`) and create its schema.
+async fn connect(path: &str) -> anyhow::Result<Connection> {
+    let db = Builder::new_local(path).build().await?;
     let conn = db.connect()?;
     init_schema(&conn).await?;
     Ok(conn)
@@ -780,6 +790,34 @@ mod tests {
             let conn = temp_db().await?;
             init_schema(&conn).await?;
             init_schema(&conn).await?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn in_memory_database_keeps_data_while_open() -> anyhow::Result<()> {
+        pollster::block_on(async {
+            let conn = open_in_memory().await?;
+            log_visit(conn.clone(), "https://a.example/".into(), "A".into()).await?;
+            add_bookmark(conn.clone(), "https://b.example/".into(), "B".into()).await?;
+
+            let history =
+                query_history(conn.clone(), String::new(), HistorySort::default(), 10).await?;
+            assert_eq!(history.len(), 1);
+            assert_eq!(history[0].url, "https://a.example/");
+            assert!(
+                load_bookmarked_urls(conn.clone())
+                    .await?
+                    .contains("https://b.example/")
+            );
+
+            // A second private window starts empty.
+            let other = open_in_memory().await?;
+            assert!(
+                query_history(other, String::new(), HistorySort::default(), 10)
+                    .await?
+                    .is_empty()
+            );
             Ok(())
         })
     }

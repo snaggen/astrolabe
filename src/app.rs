@@ -194,6 +194,7 @@ enum ContextAction {
     Reload,
     Copy,
     Paste,
+    OpenLinkInIncognito,
     // Servo executes these internally via ContextMenu::select().
     Servo(ContextMenuAction),
 }
@@ -211,6 +212,7 @@ impl MenuAction for ContextAction {
             ContextAction::Reload => Message::Reload,
             ContextAction::Copy => Message::CopySelection,
             ContextAction::Paste => Message::Paste,
+            ContextAction::OpenLinkInIncognito => Message::OpenContextLinkInIncognito,
             ContextAction::Servo(a) => Message::ContextMenuSelected(*a),
         }
     }
@@ -237,25 +239,70 @@ fn build_default_menu(can_go_back: bool, can_go_forward: bool) -> Vec<menu::Tree
     menu::items(&HashMap::new(), items)
 }
 
-/// Build a context-sensitive menu from items provided by Servo.
-fn build_servo_menu(items: &[ContextMenuItem]) -> Vec<menu::Tree<Message>> {
-    let menu_items: Vec<menu::Item<ContextAction, String>> = items
-        .iter()
-        .map(|item| match item {
+/// Label for a Servo context-menu item. Servo's own labels speak of a "New
+/// View"; here those open a tab, which in an incognito window is a private tab.
+/// "Link" is left out, as the menu only offers it on a link; "Image" stays, to
+/// tell the two apart on a linked image.
+fn context_item_label(action: ContextMenuAction, servo_label: &str, incognito: bool) -> String {
+    let label = match (action, incognito) {
+        (ContextMenuAction::OpenLinkInNewWebView, false) => "Open in New Tab",
+        (ContextMenuAction::OpenLinkInNewWebView, true) => "Open in New Private Tab",
+        (ContextMenuAction::OpenImageInNewView, false) => "Open Image in New Tab",
+        (ContextMenuAction::OpenImageInNewView, true) => "Open Image in New Private Tab",
+        _ => servo_label,
+    };
+    label.to_owned()
+}
+
+/// Label of the item that opens a link in another incognito window. From an
+/// incognito window that is a *new* one, with a session of its own.
+fn incognito_window_label(incognito: bool) -> &'static str {
+    if incognito {
+        "Open in New Private Window"
+    } else {
+        "Open in Private Window"
+    }
+}
+
+/// Title a tab shows until its page has one.
+fn new_tab_title(incognito: bool) -> &'static str {
+    if incognito {
+        "New Private Tab"
+    } else {
+        "New Tab"
+    }
+}
+
+/// Build a context-sensitive menu from items provided by Servo, adding an item
+/// that opens the link in an incognito window after Servo's own item for
+/// opening a link.
+fn build_servo_menu(items: &[ContextMenuItem], incognito: bool) -> Vec<menu::Tree<Message>> {
+    let mut menu_items: Vec<menu::Item<ContextAction, String>> =
+        Vec::with_capacity(items.len() + 1);
+    for item in items {
+        match item {
             ContextMenuItem::Item {
                 label,
                 action,
                 enabled,
             } => {
-                if *enabled {
-                    menu::Item::Button(label.clone(), None, ContextAction::Servo(*action))
+                let label = context_item_label(*action, label, incognito);
+                menu_items.push(if *enabled {
+                    menu::Item::Button(label, None, ContextAction::Servo(*action))
                 } else {
-                    menu::Item::ButtonDisabled(label.clone(), None, ContextAction::Servo(*action))
+                    menu::Item::ButtonDisabled(label, None, ContextAction::Servo(*action))
+                });
+                if *action == ContextMenuAction::OpenLinkInNewWebView && *enabled {
+                    menu_items.push(menu::Item::Button(
+                        incognito_window_label(incognito).to_owned(),
+                        None,
+                        ContextAction::OpenLinkInIncognito,
+                    ));
                 }
             }
-            ContextMenuItem::Separator => menu::Item::Divider,
-        })
-        .collect();
+            ContextMenuItem::Separator => menu_items.push(menu::Item::Divider),
+        }
+    }
     menu::items(&HashMap::new(), menu_items)
 }
 
@@ -266,6 +313,7 @@ fn build_servo_menu(items: &[ContextMenuItem]) -> Vec<menu::Tree<Message>> {
 /// unchanged — only their entry point moved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum AppMenuAction {
+    NewIncognitoWindow,
     Bookmarks,
     History,
     Settings,
@@ -275,6 +323,7 @@ impl MenuAction for AppMenuAction {
     type Message = Message;
     fn message(&self) -> Message {
         match self {
+            AppMenuAction::NewIncognitoWindow => Message::NewIncognitoWindow,
             AppMenuAction::Bookmarks => Message::BookmarkOpen,
             AppMenuAction::History => Message::HistoryOpen,
             AppMenuAction::Settings => Message::SettingsOpen,
@@ -292,6 +341,12 @@ fn build_app_menu<'a>() -> Element<'a, Message> {
     let items = menu::items(
         &HashMap::new(),
         vec![
+            menu::Item::Button(
+                "New Private Window",
+                icon("view-private-symbolic"),
+                AppMenuAction::NewIncognitoWindow,
+            ),
+            menu::Item::Divider,
             menu::Item::Button(
                 "Bookmarks",
                 icon("user-bookmarks-symbolic"),
@@ -424,6 +479,10 @@ pub enum Message {
     TabPrev,
     /// Open a link in a new background tab (middle-click or Ctrl+click).
     OpenLinkInNewTab(String),
+    /// Open a new incognito window on the startup page.
+    NewIncognitoWindow,
+    /// Open the link the context menu was opened on in a new incognito window.
+    OpenContextLinkInIncognito,
     // ── New Tab page ────────────────────────────────────────────────────────────
     /// Navigate the active tab to a URL (top-site click on the New Tab page).
     NavigateTo(String),
@@ -694,6 +753,9 @@ pub enum Message {
 
 pub struct App {
     core: Core,
+    /// Whether this is a private window, which keeps nothing once it closes.
+    /// See [`crate::incognito`].
+    incognito: bool,
     /// Tab model; each entity has associated [`TabState`] (including its URL bar).
     tabs: segmented_button::SingleSelectModel,
     /// Shared waker receiver: all tabs fire the same channel since they share one engine.
@@ -723,6 +785,8 @@ pub struct App {
     context_menu: Option<ContextMenu>,
     /// Items from the most recent Servo context menu; cleared after selection or dismiss.
     context_items: Vec<ContextMenuItem>,
+    /// Target of the link the open context menu was opened on, if any.
+    context_link: Option<Url>,
     /// Persistent browser settings loaded from cosmic_config.
     config: BrowserConfig,
     /// Handle used to write settings back to cosmic_config; None if it failed to open.
@@ -831,6 +895,15 @@ fn shortcut_to_message(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> O
     let ctrl = modifiers.control();
     let alt = modifiers.alt();
     let shift = modifiers.shift();
+
+    // Ctrl+Shift+P, as in Firefox.
+    if ctrl
+        && shift
+        && let keyboard::Key::Character(c) = key
+        && c.eq_ignore_ascii_case("p")
+    {
+        return Some(Message::NewIncognitoWindow);
+    }
 
     if ctrl && let keyboard::Key::Character(c) = key {
         match c.to_lowercase().as_str() {
@@ -1221,6 +1294,7 @@ impl App {
     fn dismiss_context_menu(&mut self) {
         self.context_menu = None;
         self.context_items.clear();
+        self.context_link = None;
     }
 
     /// Sync per-tab readback with the active tab: hidden tabs skip
@@ -1250,7 +1324,8 @@ impl App {
         tab.set_opens_on_new_tab_page(show_new_tab_page);
         tab.servo
             .set_theme_preference(self.config.theme_preference.preference());
-        self.tabs.insert().closable().text("New Tab").data(tab).id()
+        let title = new_tab_title(self.incognito);
+        self.tabs.insert().closable().text(title).data(tab).id()
     }
 
     /// Open the settings page in a tab, focusing the existing one if present.
@@ -1742,6 +1817,12 @@ impl App {
     fn maybe_capture_active_thumbnail(&mut self) -> Task<Message> {
         use astrolabe_webview::LoadStatus;
 
+        // Thumbnails and favicons are cached on disk by URL, which would leave
+        // a record of where a private window has been.
+        if self.incognito {
+            return Task::none();
+        }
+
         let Some(tab) = self.tabs.active_data_mut::<TabState>() else {
             return Task::none();
         };
@@ -2225,7 +2306,11 @@ pub fn load_config_and_start_engine(cli: crate::cli::Cli) -> Flags {
         })
         .unwrap_or_default();
 
-    astrolabe_webview::set_profile_dir(crate::db::profile_dir());
+    // A private window gives Servo no profile directory, so cookies, storage
+    // and caches go to temporary directories it removes on shutdown.
+    if !cli.incognito {
+        astrolabe_webview::set_profile_dir(crate::db::profile_dir());
+    }
     // Apply the camera/microphone opt-in before the engine starts so it is in
     // effect from the first page load.
     astrolabe_webview::set_camera_microphone_enabled(config.allow_camera_microphone);
@@ -2234,10 +2319,11 @@ pub fn load_config_and_start_engine(cli: crate::cli::Cli) -> Flags {
     astrolabe_webview::set_web_fonts(config.web_fonts());
     // Enable the remote devtools server if configured. `--devtools-port` turns
     // it on for this session whatever the setting says, without changing the
-    // stored configuration.
+    // stored configuration. A private window leaves the configured port to the
+    // normal window that is usually running too.
     if let Some(port) = cli.devtools_port {
         astrolabe_webview::set_devtools_enabled(port);
-    } else if config.devtools_enabled {
+    } else if config.devtools_enabled && !cli.incognito {
         astrolabe_webview::set_devtools_enabled(config.devtools_port);
     }
     // Apply user scripts / stylesheet before the engine starts so the first
@@ -2315,7 +2401,7 @@ impl libcosmic::Application for App {
         let first_id = tabs
             .insert()
             .closable()
-            .text("New Tab")
+            .text(new_tab_title(cli.incognito))
             .data(first_tab)
             .id();
         tabs.activate(first_id);
@@ -2336,6 +2422,7 @@ impl libcosmic::Application for App {
 
         let app = App {
             core,
+            incognito: cli.incognito,
             config,
             config_handle,
             context_page: ContextPage::default(),
@@ -2358,6 +2445,7 @@ impl libcosmic::Application for App {
             current_size: initial_size,
             context_menu: None,
             context_items: Vec::new(),
+            context_link: None,
             db: None,
             history_entries: Vec::new(),
             history_filter: String::new(),
@@ -2399,16 +2487,24 @@ impl libcosmic::Application for App {
         // `--webdriver-port` turns it on for this session whatever the setting
         // says, without changing the stored configuration.
         #[cfg(feature = "webdriver")]
-        if let Some(port) = cli.webdriver_port.or(app
-            .config
-            .webdriver_enabled
-            .then_some(app.config.webdriver_port))
+        // A private window leaves the configured port to the normal window.
+        if let Some(port) = cli
+            .webdriver_port
+            .or((app.config.webdriver_enabled && !app.incognito)
+                .then_some(app.config.webdriver_port))
         {
             app.webdriver = crate::webdriver::WebDriver::start(port);
         }
 
+        let incognito = app.incognito;
         let db_task = Task::perform(
-            async { crate::db::open(crate::db::db_path()).await },
+            async move {
+                if incognito {
+                    crate::db::open_in_memory().await
+                } else {
+                    crate::db::open(crate::db::db_path()).await
+                }
+            },
             |result| match result {
                 Ok(conn) => libcosmic::action::app(Message::DatabaseReady(conn)),
                 Err(e) => libcosmic::action::app(Message::DatabaseFailed(e.to_string())),
@@ -2686,7 +2782,7 @@ impl libcosmic::Application for App {
                     // HTTP fallback in maybe_capture_active_thumbnail checks it, so
                     // the engine icon suppresses the redundant network fetch.
                     if let Some(rgba) = favicon {
-                        if let Some(url) = &favicon_url {
+                        if let Some(url) = favicon_url.as_ref().filter(|_| !self.incognito) {
                             if let Err(e) = crate::thumbnails::save_favicon(url, &rgba) {
                                 tracing::debug!("Favicon save failed: {e}");
                             }
@@ -2700,6 +2796,7 @@ impl libcosmic::Application for App {
                     match dialog {
                         Some(EmbedderControl::ContextMenu(menu)) => {
                             self.context_items = menu.items().to_vec();
+                            self.context_link = menu.element_info().link_url.clone();
                             self.context_menu = Some(menu);
                         }
                         Some(control) => {
@@ -2725,7 +2822,8 @@ impl libcosmic::Application for App {
                             .map(|u| u.to_string())
                             .unwrap_or_default();
                         let tab = TabState::adopt(servo, url_bar_text);
-                        let id = self.tabs.insert().closable().text("New Tab").data(tab).id();
+                        let title = new_tab_title(self.incognito);
+                        let id = self.tabs.insert().closable().text(title).data(tab).id();
                         if let Some(tab) = self.tabs.data::<TabState>(id) {
                             self.apply_filter_to_tab(tab);
                         }
@@ -2948,6 +3046,17 @@ impl libcosmic::Application for App {
                     menu.select(action);
                 }
                 self.context_items.clear();
+                self.context_link = None;
+            }
+
+            Message::NewIncognitoWindow => crate::incognito::open_window(None),
+
+            Message::OpenContextLinkInIncognito => {
+                let link = self.context_link.take();
+                self.dismiss_context_menu();
+                if let Some(url) = link {
+                    crate::incognito::open_window(Some(&url));
+                }
             }
 
             Message::Dialog(msg) => {
@@ -4147,7 +4256,11 @@ impl libcosmic::Application for App {
     fn header_end(&self) -> Vec<Element<'_, Message>> {
         // Bookmarks, history, and settings moved into the toolbar overflow menu
         // (see `build_app_menu`) to free up header space for the tab bar.
-        vec![]
+        if self.incognito {
+            vec![crate::incognito::header_badge()]
+        } else {
+            vec![]
+        }
     }
 
     fn header_center(&self) -> Vec<Element<'_, Message>> {
@@ -4369,7 +4482,7 @@ impl libcosmic::Application for App {
             let menu_items = if self.context_items.is_empty() {
                 build_default_menu(can_back, can_forward)
             } else {
-                build_servo_menu(&self.context_items)
+                build_servo_menu(&self.context_items, self.incognito)
             };
 
             let webview = WebViewWidget::new(tab.servo.frame())
@@ -4436,6 +4549,29 @@ impl libcosmic::Application for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_view_items_are_labelled_as_tabs_of_the_window_kind() {
+        let link = ContextMenuAction::OpenLinkInNewWebView;
+        let image = ContextMenuAction::OpenImageInNewView;
+        let cases = [
+            (link, false, "Open in New Tab"),
+            (link, true, "Open in New Private Tab"),
+            (image, false, "Open Image in New Tab"),
+            (image, true, "Open Image in New Private Tab"),
+        ];
+        for (action, incognito, expected) in cases {
+            assert_eq!(context_item_label(action, "New View", incognito), expected);
+        }
+    }
+
+    #[test]
+    fn other_items_keep_servo_labels_in_both_window_kinds() {
+        for incognito in [false, true] {
+            let label = context_item_label(ContextMenuAction::CopyLink, "Copy Link", incognito);
+            assert_eq!(label, "Copy Link");
+        }
+    }
 
     #[test]
     fn reorder_position_moves_tabs() {

@@ -45,6 +45,7 @@ binary that runs on Linux with X11 or Wayland.
 - Site permission management (storage, camera/mic)
 - Web font configuration (serif, sans-serif, monospace, size)
 - Clear browsing data (cookies, site storage, history)
+- Private windows (Ctrl+Shift+P) that keep no cookies, history or cache
 - Remote developer tools via Servo's Firefox Remote Debugging Protocol (optional)
 - Persistent cookies and session data across restarts
 - HTML5 media playback via GStreamer
@@ -70,6 +71,7 @@ LIBGL_ALWAYS_SOFTWARE=1 cargo run
 astrolabe [OPTIONS] [URL]
 
       --profile-dir <DIR>     Cookies, history and other profile data
+      --private               Open a private window that keeps nothing
       --userscripts <DIR>     Directory to read *.js user scripts from
       --devtools-port <PORT>  Run the devtools server on PORT for this session
 ```

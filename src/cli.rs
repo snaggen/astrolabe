@@ -30,6 +30,11 @@ pub struct Cli {
     #[arg(long = "userscripts", value_name = "DIR")]
     pub userscripts_dir: Option<PathBuf>,
 
+    /// Open a private window: cookies, site data, history and caches live only
+    /// as long as this window and are never written to the profile.
+    #[arg(long = "private", alias = "incognito", conflicts_with = "profile_dir")]
+    pub incognito: bool,
+
     /// Run the remote devtools server on this port for the current session,
     /// whatever the setting says.
     #[arg(long, value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
@@ -153,6 +158,20 @@ mod tests {
         assert!(!error(&["--devtools-port", "http"]).is_empty());
         assert!(!error(&["--profile-dir"]).is_empty());
         assert!(!error(&["a.example", "b.example"]).is_empty());
+    }
+
+    #[test]
+    fn private_window_is_off_unless_asked_for() {
+        assert!(!options(&[]).incognito);
+        let cli = options(&["--private", "example.com"]);
+        assert!(cli.incognito);
+        assert!(options(&["--incognito"]).incognito);
+        assert_eq!(cli.url.expect("url").as_str(), "https://example.com/");
+    }
+
+    #[test]
+    fn private_window_does_not_take_a_profile() {
+        assert!(!error(&["--private", "--profile-dir", "/tmp/p"]).is_empty());
     }
 
     #[test]

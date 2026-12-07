@@ -8,6 +8,7 @@ mod experimental_features;
 mod filter_engine;
 mod filter_lists;
 mod frosted;
+mod incognito;
 mod lift;
 mod migrate;
 mod mpris;
@@ -46,8 +47,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // context. Anything Servo only reads at start-up is applied inside it.
     let flags = app::load_config_and_start_engine(options);
 
+    let incognito = flags.cli.incognito;
     // The interface font comes from the active COSMIC theme.
-    let settings = Settings::default().size((1280.0, 800.0).into());
+    let mut settings = Settings::default().size((1280.0, 800.0).into());
+    if incognito {
+        settings = settings.theme(incognito::theme());
+    }
 
     libcosmic::app::run::<app::App>(settings, flags)?;
     Ok(())

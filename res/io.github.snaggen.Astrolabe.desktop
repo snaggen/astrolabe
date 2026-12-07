@@ -10,3 +10,8 @@ Type=Application
 StartupNotify=true
 StartupWMClass=io.github.snaggen.Astrolabe
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Actions=new-private-window;
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=astrolabe --private
