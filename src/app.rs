@@ -8,7 +8,6 @@ use astrolabe_webview::{
     MediaSessionPlaybackState, PermissionFeature, WebViewWidget, permission,
 };
 use dpi::{PhysicalPosition, PhysicalSize};
-use libcosmic::app::context_drawer;
 use libcosmic::app::{Core, Task};
 use libcosmic::executor;
 use libcosmic::iced::{Event, Length, Size, Subscription, keyboard, window};
@@ -3887,7 +3886,7 @@ impl libcosmic::Application for App {
 
             // ── Bookmarks ─────────────────────────────────────────────────────
             Message::BookmarkOpen => {
-                if self.core().window.show_context && self.context_page == ContextPage::Bookmarks {
+                if self.core().show_context() && self.context_page == ContextPage::Bookmarks {
                     self.core_mut().set_show_context(false);
                 } else {
                     self.context_page = ContextPage::Bookmarks;
@@ -3973,7 +3972,7 @@ impl libcosmic::Application for App {
                 } else {
                     self.bookmarked_urls.remove(&url);
                 }
-                if self.core().window.show_context && self.context_page == ContextPage::Bookmarks {
+                if self.core().show_context() && self.context_page == ContextPage::Bookmarks {
                     return self.reload_bookmarks();
                 }
             }
@@ -4012,7 +4011,7 @@ impl libcosmic::Application for App {
 
             // ── History ───────────────────────────────────────────────────────
             Message::HistoryOpen => {
-                if self.core().window.show_context && self.context_page == ContextPage::History {
+                if self.core().show_context() && self.context_page == ContextPage::History {
                     self.core_mut().set_show_context(false);
                 } else {
                     self.context_page = ContextPage::History;
@@ -4226,12 +4225,10 @@ impl libcosmic::Application for App {
         Task::none()
     }
 
-    fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Message>> {
-        if !self.core().window.show_context {
-            return None;
-        }
-        Some(match self.context_page {
-            ContextPage::History => context_drawer::context_drawer(
+    /// Called by libcosmic only while the drawer is shown or animating.
+    fn context_drawer(&self) -> widget::ContextDrawer<'_, Message> {
+        match self.context_page {
+            ContextPage::History => widget::context_drawer(
                 pages::history::view(
                     &self.history_entries,
                     &self.history_filter,
@@ -4240,17 +4237,17 @@ impl libcosmic::Application for App {
                 Message::HistoryClose,
             )
             .title("History"),
-            ContextPage::Bookmarks => context_drawer::context_drawer(
+            ContextPage::Bookmarks => widget::context_drawer(
                 pages::bookmarks::view(&self.bookmarks, &self.bookmark_filter),
                 Message::BookmarkClose,
             )
             .title("Bookmarks"),
-            ContextPage::NewTabSettings => context_drawer::context_drawer(
+            ContextPage::NewTabSettings => widget::context_drawer(
                 pages::settings::new_tab_settings(&self.config),
                 Message::CloseNewTabSettings,
             )
             .title("New Tab"),
-        })
+        }
     }
 
     fn header_end(&self) -> Vec<Element<'_, Message>> {

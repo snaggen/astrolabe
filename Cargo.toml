@@ -9,9 +9,9 @@ license = "EUPL-1.2"
 members = [".", "astrolabe-mcp"]
 
 [dependencies]
-cosmic-config = { git = "https://github.com/pop-os/libcosmic", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae" }
+cosmic-config = { git = "https://github.com/pop-os/libcosmic", rev = "6486379cdc4ac29d106dc6e4fef090a0ac1e0c2c" }
 astrolabe-webview = { git = "https://github.com/snaggen/astrolabe-webview", features = ["xdg-portal"] }
-libcosmic = { package = "libcosmic", git = "https://github.com/pop-os/libcosmic", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae", features = ["winit", "wgpu"] }
+libcosmic = { package = "libcosmic", git = "https://github.com/pop-os/libcosmic", rev = "6486379cdc4ac29d106dc6e4fef090a0ac1e0c2c", features = ["winit", "wgpu"] }
 
 async-channel = "2"
 dpi = "0.1"
@@ -20,7 +20,7 @@ tracing = "0.1"
 url = "2.5"
 # default-features disabled to avoid mimalloc conflicting with servo's global allocator
 turso = { version = "0.6.1", default-features = false }
-dirs = "6.0.0"
+dirs = "7.0.0"
 anyhow = "1.0.102"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "webpki-roots"] }
 tokio = { version = "1", features = ["fs", "rt", "net", "time"] }
@@ -35,7 +35,7 @@ adblock = { version = "0.13", default-features = false, features = ["embedded-do
 serde_json = "1"
 # Matches the image version astrolabe-webview's screenshot() returns (RgbaImage).
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
-clap = { version = "4.6.6", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 
 [features]
 # Gamepad API. Turns on the matching feature in astrolabe-webview, which turns on
