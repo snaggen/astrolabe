@@ -418,6 +418,10 @@ pub struct BrowserConfig {
     /// Servo preference names of the experimental web-platform features that
     /// are switched on (see [`crate::experimental_features`]).
     pub experimental_features: Vec<String>,
+    /// How many of the later default-on feature additions have been applied
+    /// to `experimental_features` (see
+    /// [`crate::experimental_features::upgrade_defaults`]).
+    pub experimental_defaults_revision: u32,
 }
 
 impl Default for BrowserConfig {
@@ -446,6 +450,9 @@ impl Default for BrowserConfig {
             user_stylesheet_enabled: true,
             disabled_userscripts: Vec::new(),
             experimental_features: crate::experimental_features::default_enabled(),
+            // Zero for new and old configurations alike: for a new one the
+            // upgrade only re-adds features its default list already has.
+            experimental_defaults_revision: 0,
         }
     }
 }

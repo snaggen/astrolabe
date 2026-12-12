@@ -274,6 +274,66 @@ const ON_BY_DEFAULT: &[ExperimentalFeature] = &[
     ExperimentalFeature::WebGpu,
 ];
 
+/// Features added to [`ON_BY_DEFAULT`] after users already had a stored
+/// choice, one entry per revision. A stored configuration keeps its own list,
+/// so these are switched on once in it by [`upgrade_defaults`]. Append a new
+/// entry whenever a feature joins [`ON_BY_DEFAULT`]; never edit old ones.
+const ADDED_DEFAULTS: &[&[ExperimentalFeature]] = &[
+    // Revision 1: Servo 0.9.
+    &[
+        ExperimentalFeature::AspectRatio,
+        ExperimentalFeature::BackdropFilter,
+    ],
+];
+
+/// The revision of [`ADDED_DEFAULTS`] a fully upgraded configuration is at.
+fn latest_defaults_revision() -> u32 {
+    u32::try_from(ADDED_DEFAULTS.len()).unwrap_or(u32::MAX)
+}
+
+/// Switches on, in `config`, the default features added since its stored
+/// revision, and saves the result through `handle`.
+///
+/// Runs once per addition: a feature the user switches off afterwards stays
+/// off, since the revision has moved past it.
+pub fn upgrade_defaults(config: &mut BrowserConfig, handle: Option<&cosmic_config::Config>) {
+    let Some(enabled) = with_added_defaults(
+        &config.experimental_features,
+        config.experimental_defaults_revision,
+    ) else {
+        return;
+    };
+    let revision = latest_defaults_revision();
+    let Some(handle) = handle else {
+        config.experimental_features = enabled;
+        config.experimental_defaults_revision = revision;
+        return;
+    };
+    let saved = config
+        .set_experimental_features(handle, enabled)
+        .and_then(|_| config.set_experimental_defaults_revision(handle, revision));
+    if let Err(e) = saved {
+        tracing::warn!("Could not save the upgraded experimental features: {e}");
+    }
+}
+
+/// `enabled` with the features added after `revision` switched on, or `None`
+/// if the configuration is already at the latest revision.
+fn with_added_defaults(enabled: &[String], revision: u32) -> Option<Vec<String>> {
+    let pending = ADDED_DEFAULTS.get(usize::try_from(revision).ok()?..)?;
+    if pending.is_empty() {
+        return None;
+    }
+    let mut enabled = enabled.to_vec();
+    for feature in pending.iter().copied().flatten() {
+        let name = feature.pref_name();
+        if !enabled.iter().any(|n| n == name) {
+            enabled.push(name.to_string());
+        }
+    }
+    Some(enabled)
+}
+
 /// The stored form of the default choice: the preference names of the
 /// features on by default.
 pub fn default_enabled() -> Vec<String> {
@@ -326,6 +386,58 @@ mod tests {
                 "{feature:?}"
             );
         }
+    }
+
+    #[test]
+    fn added_defaults_are_on_by_default() {
+        for feature in ADDED_DEFAULTS.iter().copied().flatten() {
+            assert!(ON_BY_DEFAULT.contains(feature), "{feature:?}");
+        }
+    }
+
+    // A configuration stored before revision 1 gets the new defaults, keeps
+    // the user's own choices, and is not upgraded a second time.
+    #[test]
+    fn upgrade_adds_new_defaults_once_and_keeps_user_choices() {
+        let mut config = BrowserConfig {
+            experimental_features: vec!["dom_indexeddb_enabled".to_string()],
+            experimental_defaults_revision: 0,
+            ..BrowserConfig::default()
+        };
+        upgrade_defaults(&mut config, None);
+
+        assert!(config.experimental_feature_enabled(ExperimentalFeature::IndexedDb));
+        assert!(config.experimental_feature_enabled(ExperimentalFeature::AspectRatio));
+        assert!(config.experimental_feature_enabled(ExperimentalFeature::BackdropFilter));
+        // Off before and not a later addition, so the user's choice stands.
+        assert!(!config.experimental_feature_enabled(ExperimentalFeature::WebGpu));
+        assert_eq!(
+            config.experimental_defaults_revision,
+            latest_defaults_revision()
+        );
+
+        // Switched off after the upgrade: stays off.
+        config
+            .experimental_features
+            .retain(|n| n != ExperimentalFeature::AspectRatio.pref_name());
+        upgrade_defaults(&mut config, None);
+        assert!(!config.experimental_feature_enabled(ExperimentalFeature::AspectRatio));
+    }
+
+    #[test]
+    fn upgrading_a_new_configuration_changes_only_the_revision() {
+        let mut config = BrowserConfig::default();
+        upgrade_defaults(&mut config, None);
+        assert_eq!(config.experimental_features, default_enabled());
+        assert_eq!(
+            config.experimental_defaults_revision,
+            latest_defaults_revision()
+        );
+    }
+
+    #[test]
+    fn revision_beyond_the_table_is_left_alone() {
+        assert_eq!(with_added_defaults(&[], u32::MAX), None);
     }
 
     #[test]

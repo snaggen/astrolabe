@@ -2293,7 +2293,7 @@ pub struct Flags {
 /// window and its GPU context.
 pub fn load_config_and_start_engine(cli: crate::cli::Cli) -> Flags {
     let config_handle = cosmic_config::Config::new(APP_ID, BrowserConfig::VERSION).ok();
-    let config = config_handle
+    let mut config = config_handle
         .as_ref()
         .map(|c| {
             BrowserConfig::get_entry(c).unwrap_or_else(|(errs, c)| {
@@ -2313,6 +2313,7 @@ pub fn load_config_and_start_engine(cli: crate::cli::Cli) -> Flags {
     // Apply the camera/microphone opt-in before the engine starts so it is in
     // effect from the first page load.
     astrolabe_webview::set_camera_microphone_enabled(config.allow_camera_microphone);
+    crate::experimental_features::upgrade_defaults(&mut config, config_handle.as_ref());
     crate::experimental_features::apply(&config);
     // Apply web-content fonts before the engine starts.
     astrolabe_webview::set_web_fonts(config.web_fonts());
