@@ -260,7 +260,9 @@ const ON_BY_DEFAULT: &[ExperimentalFeature] = &[
     ExperimentalFeature::BackdropFilter,
     ExperimentalFeature::ContainerQueries,
     ExperimentalFeature::CssColumns,
+    ExperimentalFeature::CssWritingModes,
     ExperimentalFeature::EllipseCorners,
+    ExperimentalFeature::EntriesApi,
     ExperimentalFeature::ExecCommand,
     ExperimentalFeature::FontFace,
     ExperimentalFeature::FontVariations,
@@ -283,6 +285,11 @@ const ADDED_DEFAULTS: &[&[ExperimentalFeature]] = &[
     &[
         ExperimentalFeature::AspectRatio,
         ExperimentalFeature::BackdropFilter,
+    ],
+    // Revision 2: servoshell's experimental mode gained these after Servo 0.8.
+    &[
+        ExperimentalFeature::CssWritingModes,
+        ExperimentalFeature::EntriesApi,
     ],
 ];
 
@@ -421,6 +428,21 @@ mod tests {
             .experimental_features
             .retain(|n| n != ExperimentalFeature::AspectRatio.pref_name());
         upgrade_defaults(&mut config, None);
+        assert!(!config.experimental_feature_enabled(ExperimentalFeature::AspectRatio));
+    }
+
+    // A configuration already at revision 1 gets only the later additions.
+    #[test]
+    fn upgrade_applies_only_revisions_after_the_stored_one() {
+        let mut config = BrowserConfig {
+            experimental_features: Vec::new(),
+            experimental_defaults_revision: 1,
+            ..BrowserConfig::default()
+        };
+        upgrade_defaults(&mut config, None);
+
+        assert!(config.experimental_feature_enabled(ExperimentalFeature::CssWritingModes));
+        assert!(config.experimental_feature_enabled(ExperimentalFeature::EntriesApi));
         assert!(!config.experimental_feature_enabled(ExperimentalFeature::AspectRatio));
     }
 
