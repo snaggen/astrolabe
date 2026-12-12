@@ -201,6 +201,24 @@ pub const CATALOGUE: &[FeatureInfo] = {
             "Vertical text, as used for Chinese, Japanese and Korean.",
         ),
         info(
+            F::AspectRatio,
+            G::Css,
+            "Aspect ratio",
+            "aspect-ratio on any element, for boxes that keep their proportions such as video embeds and cards.",
+        ),
+        info(
+            F::BackdropFilter,
+            G::Css,
+            "Backdrop filter",
+            "backdrop-filter, which blurs or tints what lies behind an element, as in frosted-glass headers.",
+        ),
+        info(
+            F::WebkitTextFillColor,
+            G::Css,
+            "Text fill color",
+            "-webkit-text-fill-color, which many sites use for gradient text.",
+        ),
+        info(
             F::EllipseCorners,
             G::Css,
             "Elliptical corners",
@@ -237,7 +255,9 @@ pub const CATALOGUE: &[FeatureInfo] = {
 /// `--enable-experimental-web-platform-features`, plus `:has()`, without which
 /// sites such as aftonbladet.se lay out their content off-screen.
 const ON_BY_DEFAULT: &[ExperimentalFeature] = &[
+    ExperimentalFeature::AspectRatio,
     ExperimentalFeature::AsyncClipboard,
+    ExperimentalFeature::BackdropFilter,
     ExperimentalFeature::ContainerQueries,
     ExperimentalFeature::CssColumns,
     ExperimentalFeature::EllipseCorners,
